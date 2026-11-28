@@ -1694,20 +1694,21 @@ function moneyRow(q, mode) {
   const t = S.totals(q);
   const ms = monthStartTs();
   const monthPays = (q.payments || []).filter((p) => p.t >= ms);
-  const amount = mode === 'collected' ? monthPays.reduce((s, p) => s + p.amount, 0) : t.balance;
+  const pays = mode === 'paid' ? (q.payments || []) : monthPays;
+  const amount = mode === 'collected' ? monthPays.reduce((s, p) => s + p.amount, 0) : mode === 'paid' ? t.paid : t.balance;
   const overdue = statusOf(q) === 'overdue';
   return `<a class="item g" href="#/invoice/${q.id}" style="align-items:flex-start">
     <div class="col" style="flex-grow:1;gap:4px">
       <span style="font-size:15px;font-weight:600" data-noi18n>${esc(clientName(q))}</span>
       <span class="small muted"><span data-noi18n>${esc(q.title || '')}${q.title ? ' · ' : ''}</span>${q.wo ? `<span>Orden #${q.wo.number}</span>` : `<span>Cotización #${q.number}</span>`}</span>
-      ${mode === 'collected'
-        ? monthPays.map((p) => `<span class="small" style="color:var(--green-soft)"><span>${S.dateEs(p.t)}</span> · <span>${esc(p.method)}</span> · ${S.money(p.amount)}</span>`).join('')
+      ${mode === 'collected' || mode === 'paid'
+        ? (mode === 'paid' ? `<span class="small muted"><span>Total ${S.money(t.total)}</span> · <span>${pays.length} ${pays.length === 1 ? 'pago' : 'pagos'}</span></span>` : '') + pays.map((p) => `<span class="small" style="color:var(--green-soft)"><span>${S.dateEs(p.t)}</span> · <span>${esc(p.method)}</span> · ${S.money(p.amount)}</span>`).join('')
         : `<span class="small muted"><span>Total ${S.money(t.total)}</span> · <span>Cobrado ${S.money(t.paid)}</span></span>
            ${q.dueDate ? `<span class="small" style="color:${overdue ? 'var(--orange-soft)' : 'var(--muted)'}">${overdue ? '<span>Pago vencido</span> · ' : ''}<span>Vence ${S.dateEs(q.dueDate)}</span></span>` : ''}`}
     </div>
     <div class="col" style="align-items:flex-end;gap:5px">
-      <span style="font-size:15px;font-weight:700;color:${mode === 'collected' ? 'var(--green-soft)' : overdue ? 'var(--orange-soft)' : '#fff'}">${S.money(amount)}</span>
-      <span class="small muted">${mode === 'collected' ? 'Cobrado' : 'Saldo'}</span>
+      <span style="font-size:15px;font-weight:700;color:${mode !== 'tocollect' ? 'var(--green-soft)' : overdue ? 'var(--orange-soft)' : '#fff'}">${S.money(amount)}</span>
+      ${mode === 'paid' ? '<span class="chip green">Pagada</span>' : `<span class="small muted">${mode === 'collected' ? 'Cobrado' : 'Saldo'}</span>`}
     </div></a>`;
 }
 
@@ -1718,7 +1719,7 @@ function viewWorks(arg) {
   const list = all.filter(WORK_FILTERS[worksFilter]);
   const n = (k) => all.filter(WORK_FILTERS[k]).length;
   const pill = (k, label) => `<button class="pill" data-f="${k}" aria-pressed="${worksFilter === k}">${label}</button>`;
-  const money = worksFilter === 'tocollect' || worksFilter === 'collected';
+  const money = ['tocollect', 'collected', 'paid'].includes(worksFilter);
   let summary = '';
   if (worksFilter === 'tocollect') {
     const sum = list.reduce((s, q) => s + S.totals(q).balance, 0);
@@ -1729,13 +1730,17 @@ function viewWorks(arg) {
     const month = new Date().toLocaleDateString(UI() === 'en' ? 'en-US' : 'es-US', { month: 'long' });
     summary = `<div class="card g"><span class="small muted"><span>Cobrado en</span> <span>${month}</span></span><span class="big" style="color:var(--green-soft)">${S.money(sum)}</span><span class="small muted">Pagos recibidos este mes, por orden.</span></div>`;
   }
+  if (worksFilter === 'paid') {
+    const sum = list.reduce((s, q) => s + S.totals(q).paid, 0);
+    summary = `<div class="card g"><span class="small muted">Total de órdenes pagadas completas</span><span class="big" style="color:var(--green-soft)">${S.money(sum)}</span><span class="small muted">Órdenes con saldo $0, de todas las fechas. Los pagos parciales están en Por cobrar, y lo de este mes en Cobrado este mes.</span></div>`;
+  }
   $app.innerHTML = `
     <h1>Obras y cotizaciones</h1>
-    <div class="pills">${pill('active', 'En obra · ' + n('active'))}${pill('tocollect', 'Por cobrar · ' + n('tocollect'))}${pill('collected', 'Cobrado este mes')}${pill('quotes', 'Cotizaciones · ' + n('quotes'))}${pill('paid', 'Pagadas')}${pill('all', 'Todas')}</div>
+    <div class="pills">${pill('active', 'En obra · ' + n('active'))}${pill('tocollect', 'Por cobrar · ' + n('tocollect'))}${pill('collected', 'Cobrado este mes')}${pill('quotes', 'Cotizaciones · ' + n('quotes'))}${pill('paid', 'Pagadas completas · ' + n('paid'))}${pill('all', 'Todas')}</div>
     ${summary}
     <div class="list">${list.length ? list.map((q) => (money ? moneyRow(q, worksFilter) : quoteRow(q))).join('')
       : `<div class="empty g card">${worksFilter === 'active' ? 'No hay obras activas. Cuando un cliente apruebe una cotización, aquí aparece su orden de trabajo.'
-        : worksFilter === 'tocollect' ? 'No tienes saldos pendientes de cobrar.' : worksFilter === 'collected' ? 'Todavía no hay pagos registrados este mes.' : 'Nada por aquí todavía.'}</div>`}</div>`;
+        : worksFilter === 'tocollect' ? 'No tienes saldos pendientes de cobrar.' : worksFilter === 'collected' ? 'Todavía no hay pagos registrados este mes.' : worksFilter === 'paid' ? 'Todavía no hay órdenes pagadas completas.' : 'Nada por aquí todavía.'}</div>`}</div>`;
   $app.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { worksFilter = b.dataset.f; if (location.hash !== '#/works') go('#/works'); else route(); });
 }
 

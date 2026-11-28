@@ -188,6 +188,10 @@ export const EN = {
   'No tienes saldos pendientes de cobrar.': 'You have no balances to collect.', 'Todavía no hay pagos registrados este mes.': 'No payments recorded this month yet.',
   'Saldo': 'Balance', 'Cobrado': 'Collected',
 
+  'Total de órdenes pagadas completas': 'Total of fully paid jobs',
+  'Órdenes con saldo $0, de todas las fechas. Los pagos parciales están en Por cobrar, y lo de este mes en Cobrado este mes.': 'Jobs with a $0 balance, from any date. Partial payments are under To collect, and this month\'s under Collected this month.',
+  'Todavía no hay órdenes pagadas completas.': 'No fully paid jobs yet.', 'pago': 'payment', 'pagos': 'payments',
+
   // PDF
   'No se pudo cargar el generador de PDF (recarga la app)': "Couldn't load the PDF generator (reload the app)"
 };
@@ -238,6 +242,8 @@ export const PATTERNS = [
   [/^Orden #(\d+)$/, 'Order #$1'],
   [/^(\d+) con pagos$/, '$1 with payments'],
   [/^Por cobrar · (\d+)$/, 'To collect · $1'],
+  [/^Pagadas completas · (\d+)$/, 'Fully paid · $1'],
+  [/^(\d+) pagos?$/, (m, n) => `${n} payment${n === '1' ? '' : 's'}`],
   [/^El cliente aprobó la cotización #(\d+)$/, 'The customer approved estimate #$1'],
   [/^Aprobada por (.+) · (.+)$/, (m, w, h) => `Approved by ${w} · ${({ 'Por el link (firma digital)': 'Online (digital signature)', 'Por teléfono': 'By phone', 'Por mensaje (WhatsApp / SMS)': 'By message', 'En persona (casa del cliente)': 'In person', 'Por correo': 'By email', 'Otro': 'Other' })[h.split(' – ')[0]] || h}`],
   [/^Aprobada · (.+)$/, 'Approved · $1'],
