@@ -305,7 +305,8 @@ function bindLogo(input, preview) {
 
 function approvedRow(q) {
   const t = S.totals(q);
-  const state = q.status === 'invoiced' || statusOf(q) === 'overdue' ? chip(q)
+  const st = statusOf(q);
+  const state = st === 'invoiced' || st === 'overdue' ? `<span class="chip ${STATUS[st][1]}">${STATUS[st][0]}</span>`
     : q.wo && q.wo.progress >= 100 ? '<span class="chip green">Obra terminada</span>'
     : q.wo && q.wo.progress > 0 ? `<span class="chip cyan">En obra · ${q.wo.progress}%</span>` : '';
   return `<a class="item g" href="${hrefFor(q)}">
@@ -328,6 +329,7 @@ function viewHome() {
   const owed = qs.filter((q) => ['approved', 'invoiced'].includes(q.status)).reduce((a, q) => a + Math.max(0, S.totals(q).balance), 0);
   const owedN = qs.filter((q) => ['approved', 'invoiced'].includes(q.status) && S.totals(q).balance > 0).length;
   const paidMonth = qs.reduce((a, q) => a + (q.payments || []).filter((p) => p.t >= monthStart).reduce((x, p) => x + p.amount, 0), 0);
+  const paidMonthN = qs.filter((q) => (q.payments || []).some((p) => p.t >= monthStart)).length;
   const approved = qs.filter((q) => q.approvedAt && q.status !== 'paid').sort((x, y) => y.approvedAt - x.approvedAt).slice(0, 8);
   const payPending = qs.filter((q) => q.payroll).reduce((s, q) => s + S.payrollTotals(q.payroll).pending, 0);
   const month = now.toLocaleDateString(UI() === 'en' ? 'en-US' : 'es-US', { month: 'short' });
@@ -337,8 +339,12 @@ function viewHome() {
       <a class="icon-btn" href="#/profile" aria-label="Perfil de la empresa" style="overflow:hidden;font-family:'Space Grotesk';font-weight:700">${s.logo ? `<img class="logo-img" src="${esc(s.logo)}" alt="">` : initials(s.bizName)}</a>
     </div>
     <div class="grid2">
-      <div class="card g"><span class="small muted">Por cobrar</span><span class="big">${S.money(owed)}</span><span class="small" style="color:var(--orange)">${owedN} pendiente${owedN === 1 ? '' : 's'}</span></div>
-      <div class="card g"><span class="small muted">Cobrado en ${month}</span><span class="big">${S.money(paidMonth)}</span><span class="small" style="color:var(--green)">${qs.filter((q) => q.status === 'paid').length} pagadas</span></div>
+      <a class="card g" href="#/works/tocollect" style="color:#fff">
+        <span class="row"><span class="small muted">Por cobrar</span><span class="muted">${I.chev}</span></span>
+        <span class="big">${S.money(owed)}</span><span class="small" style="color:var(--orange)">${owedN} pendiente${owedN === 1 ? '' : 's'}</span></a>
+      <a class="card g" href="#/works/collected" style="color:#fff">
+        <span class="row"><span class="small muted">Cobrado en ${month}</span><span class="muted">${I.chev}</span></span>
+        <span class="big">${S.money(paidMonth)}</span><span class="small" style="color:var(--green)">${paidMonthN} con pagos</span></a>
     </div>
     <a href="#/quote-form" class="item g" style="padding:18px;gap:14px;background:linear-gradient(135deg,rgba(34,211,238,0.30),rgba(167,139,250,0.30))">
       <span style="width:56px;height:56px;border-radius:50%;background:rgba(255,255,255,0.92);display:flex;align-items:center;justify-content:center;flex-shrink:0">${I.mic(26, '#0A0F1F')}</span>
@@ -1673,23 +1679,64 @@ function viewPayrolls() {
 
 /* ---------- Obras y cotizaciones ---------- */
 let worksFilter = 'active';
-function viewWorks() {
+const monthStartTs = () => { const n = new Date(); return new Date(n.getFullYear(), n.getMonth(), 1).getTime(); };
+const WORK_FILTERS = {
+  active: (q) => q.wo && q.status !== 'paid',
+  tocollect: (q) => ['approved', 'invoiced'].includes(q.status) && S.totals(q).balance > 0,
+  collected: (q) => (q.payments || []).some((p) => p.t >= monthStartTs()),
+  quotes: (q) => !q.wo && !['invoiced', 'paid'].includes(q.status),
+  paid: (q) => q.status === 'paid',
+  all: () => true
+};
+
+// Fila con el detalle de dinero (por cobrar / cobrado)
+function moneyRow(q, mode) {
+  const t = S.totals(q);
+  const ms = monthStartTs();
+  const monthPays = (q.payments || []).filter((p) => p.t >= ms);
+  const amount = mode === 'collected' ? monthPays.reduce((s, p) => s + p.amount, 0) : t.balance;
+  const overdue = statusOf(q) === 'overdue';
+  return `<a class="item g" href="#/invoice/${q.id}" style="align-items:flex-start">
+    <div class="col" style="flex-grow:1;gap:4px">
+      <span style="font-size:15px;font-weight:600" data-noi18n>${esc(clientName(q))}</span>
+      <span class="small muted"><span data-noi18n>${esc(q.title || '')}${q.title ? ' · ' : ''}</span>${q.wo ? `<span>Orden #${q.wo.number}</span>` : `<span>Cotización #${q.number}</span>`}</span>
+      ${mode === 'collected'
+        ? monthPays.map((p) => `<span class="small" style="color:var(--green-soft)"><span>${S.dateEs(p.t)}</span> · <span>${esc(p.method)}</span> · ${S.money(p.amount)}</span>`).join('')
+        : `<span class="small muted"><span>Total ${S.money(t.total)}</span> · <span>Cobrado ${S.money(t.paid)}</span></span>
+           ${q.dueDate ? `<span class="small" style="color:${overdue ? 'var(--orange-soft)' : 'var(--muted)'}">${overdue ? '<span>Pago vencido</span> · ' : ''}<span>Vence ${S.dateEs(q.dueDate)}</span></span>` : ''}`}
+    </div>
+    <div class="col" style="align-items:flex-end;gap:5px">
+      <span style="font-size:15px;font-weight:700;color:${mode === 'collected' ? 'var(--green-soft)' : overdue ? 'var(--orange-soft)' : '#fff'}">${S.money(amount)}</span>
+      <span class="small muted">${mode === 'collected' ? 'Cobrado' : 'Saldo'}</span>
+    </div></a>`;
+}
+
+function viewWorks(arg) {
   setTabs('works');
+  if (arg && WORK_FILTERS[arg]) worksFilter = arg;
   const all = S.quotes();
-  const f = {
-    active: (q) => q.wo && q.status !== 'paid',
-    quotes: (q) => !q.wo && !['invoiced', 'paid'].includes(q.status),
-    paid: (q) => q.status === 'paid',
-    all: () => true
-  }[worksFilter];
-  const list = all.filter(f);
-  const n = (k) => all.filter({ active: (q) => q.wo && q.status !== 'paid', quotes: (q) => !q.wo && !['invoiced', 'paid'].includes(q.status) }[k]).length;
+  const list = all.filter(WORK_FILTERS[worksFilter]);
+  const n = (k) => all.filter(WORK_FILTERS[k]).length;
   const pill = (k, label) => `<button class="pill" data-f="${k}" aria-pressed="${worksFilter === k}">${label}</button>`;
+  const money = worksFilter === 'tocollect' || worksFilter === 'collected';
+  let summary = '';
+  if (worksFilter === 'tocollect') {
+    const sum = list.reduce((s, q) => s + S.totals(q).balance, 0);
+    summary = `<div class="card g"><span class="small muted">Total por cobrar</span><span class="big">${S.money(sum)}</span><span class="small muted">Órdenes aprobadas con saldo pendiente. Toca una para registrar el pago o enviar la factura.</span></div>`;
+  } else if (worksFilter === 'collected') {
+    const ms = monthStartTs();
+    const sum = list.reduce((s, q) => s + (q.payments || []).filter((p) => p.t >= ms).reduce((x, p) => x + p.amount, 0), 0);
+    const month = new Date().toLocaleDateString(UI() === 'en' ? 'en-US' : 'es-US', { month: 'long' });
+    summary = `<div class="card g"><span class="small muted"><span>Cobrado en</span> <span>${month}</span></span><span class="big" style="color:var(--green-soft)">${S.money(sum)}</span><span class="small muted">Pagos recibidos este mes, por orden.</span></div>`;
+  }
   $app.innerHTML = `
     <h1>Obras y cotizaciones</h1>
-    <div class="pills">${pill('active', 'En obra · ' + n('active'))}${pill('quotes', 'Cotizaciones · ' + n('quotes'))}${pill('paid', 'Pagadas')}${pill('all', 'Todas')}</div>
-    <div class="list">${list.length ? list.map((q) => quoteRow(q)).join('') : `<div class="empty g card">${worksFilter === 'active' ? 'No hay obras activas. Cuando un cliente apruebe una cotización, aquí aparece su orden de trabajo.' : 'Nada por aquí todavía.'}</div>`}</div>`;
-  $app.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { worksFilter = b.dataset.f; route(); });
+    <div class="pills">${pill('active', 'En obra · ' + n('active'))}${pill('tocollect', 'Por cobrar · ' + n('tocollect'))}${pill('collected', 'Cobrado este mes')}${pill('quotes', 'Cotizaciones · ' + n('quotes'))}${pill('paid', 'Pagadas')}${pill('all', 'Todas')}</div>
+    ${summary}
+    <div class="list">${list.length ? list.map((q) => (money ? moneyRow(q, worksFilter) : quoteRow(q))).join('')
+      : `<div class="empty g card">${worksFilter === 'active' ? 'No hay obras activas. Cuando un cliente apruebe una cotización, aquí aparece su orden de trabajo.'
+        : worksFilter === 'tocollect' ? 'No tienes saldos pendientes de cobrar.' : worksFilter === 'collected' ? 'Todavía no hay pagos registrados este mes.' : 'Nada por aquí todavía.'}</div>`}</div>`;
+  $app.querySelectorAll('[data-f]').forEach((b) => b.onclick = () => { worksFilter = b.dataset.f; if (location.hash !== '#/works') go('#/works'); else route(); });
 }
 
 /* ---------- Vista pública (cliente) ---------- */
@@ -1805,7 +1852,7 @@ let route = function () {
     case 'q': case 'doc': return viewDoc(arg);
     case 'quote-form': return viewQuoteForm(arg, extra);
     case 'wo': return viewWorkOrder(arg);
-    case 'works': case 'invoices': return viewWorks();
+    case 'works': case 'invoices': return viewWorks(arg);
     case 'profile': return viewProfile();
     case 'employees': return viewEmployees();
     case 'employee': return viewEmployee(arg);
